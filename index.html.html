@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KHN</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-black text-white font-sans">
+  <div class="min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="border-b border-white p-4 text-center">
+      <h1 class="text-2xl font-bold tracking-wide">KHN</h1>
+      <p class="text-sm text-gray-300">Anonymous posts. No names. Just words.</p>
+    </header>
+
+    <!-- Post Creator -->
+    <section class="border-b border-white p-4 space-y-2">
+      <input id="topicInput" class="w-full bg-black border border-white p-2 rounded text-sm" placeholder="Add topics (comma separated, e.g. school, stress, life)">
+      <textarea id="postInput" class="w-full bg-black border border-white p-3 rounded resize-none" rows="3" placeholder="Share something anonymously..."></textarea>
+      <div class="text-right">
+        <button onclick="addPost()" class="bg-white text-black px-4 py-2 rounded font-semibold">Post</button>
+      </div>
+    </section>
+
+    <!-- Active Tag Filter Display -->
+    <section id="activeTopicBar" class="border-b border-white p-2 text-sm hidden"></section>
+
+    <!-- Feed -->
+    <main id="feed" class="flex-1 overflow-y-auto"></main>
+  </div>
+
+  <script>
+    let posts = JSON.parse(localStorage.getItem('khn-anon-posts') || '[]');
+    let activeTopic = null;
+
+    function savePosts() {
+      localStorage.setItem('khn-anon-posts', JSON.stringify(posts));
+    }
+
+    function timeAgo(date) {
+      const seconds = Math.floor((new Date() - new Date(date)) / 1000);
+      const intervals = { year: 31536000, month: 2592000, day: 86400, hour: 3600, minute: 60 };
+      for (let key in intervals) {
+        const value = Math.floor(seconds / intervals[key]);
+        if (value >= 1) return value + ' ' + key + (value > 1 ? 's' : '') + ' ago';
+      }
+      return 'just now';
+    }
+
+    function addPost() {
+      const text = document.getElementById('postInput').value.trim();
+      const topicsRaw = document.getElementById('topicInput').value.trim();
+      if (!text) return;
+
+      const topics = topicsRaw ? topicsRaw.split(',').map(t => t.trim().toLowerCase()).filter(Boolean) : [];
+
+      posts.unshift({
+        id: Date.now(),
+        text,
+        topics,
+        reactions: { heart: 0, wow: 0, laugh: 0, sad: 0 },
+        comments: [],
+        time: new Date().toISOString()
+      });
+
+      document.getElementById('postInput').value = '';
+      document.getElementById('topicInput').value = '';
+      savePosts();
+      renderPosts();
+    }
+
+    function react(id, type) {
+      const post = posts.find(p => p.id === id);
+      if (post) {
+        post.reactions[type]++;
+        savePosts();
+        renderPosts();
+      }
+    }
+
+    function toggleComments(id) {
+      document.getElementById('comments-' + id).classList.toggle('hidden');
+    }
+
+    function addComment(postId) {
+      const input = document.getElementById('comment-' + postId);
+      const text = input.value.trim();
+      if (!text) return;
+      const post = posts.find(p => p.id === postId);
+      if (post) {
+        post.comments.push({ text, time: new Date().toISOString() });
+        input.value = '';
+        savePosts();
+        renderPosts();
+      }
+    }
+
+    function setTopic(tag) {
+      activeTopic = tag;
+      renderPosts();
+    }
+
+    function clearTopic() {
+      activeTopic = null;
+      renderPosts();
+    }
+
+    function renderPosts() {
+      const feed = document.getElementById('feed');
+      const bar = document.getElementById('activeTopicBar');
+      feed.innerHTML = '';
+
+      if (activeTopic) {
+        bar.classList.remove('hidden');
+        bar.innerHTML = `Filtering by topic: <b>#${activeTopic}</b> <button onclick="clearTopic()" class="underline ml-2">clear</button>`;
+      } else {
+        bar.classList.add('hidden');
+      }
+
+      posts
+        .filter(p => (!activeTopic || p.topics.includes(activeTopic)))
+        .forEach(post => {
+          const el = document.createElement('div');
+          el.className = 'border-b border-white p-4 space-y-2';
+
+          el.innerHTML = `
+            <div class="text-xs text-gray-400">${timeAgo(post.time)}</div>
+            <p class="whitespace-pre-wrap text-white">${post.text}</p>
+
+            ${post.topics.length ? `<div class='flex flex-wrap gap-2 text-xs'>${post.topics.map(t => `<button onclick="setTopic('${t}')" class='border border-white px-2 py-0.5 rounded'>#${t}</button>`).join('')}</div>` : ''}
+
+            <div class="text-xs flex gap-4 pt-2 text-gray-300">
+              <button onclick="react(${post.id}, 'heart')">Relate  ${post.reactions.heart}</button>
+              <button onclick="react(${post.id}, 'wow')">Wow  ${post.reactions.wow}</button>
+              <button onclick="react(${post.id}, 'laugh')">Funny  ${post.reactions.laugh}</button>
+              <button onclick="react(${post.id}, 'sad')">Support  ${post.reactions.sad}</button>
+              <button onclick="toggleComments(${post.id})" class="underline">Comments  ${post.comments.length}</button>
+            </div>
+
+            <div id="comments-${post.id}" class="hidden pt-2 space-y-2">
+              ${post.comments.map((c,i) => `<div class='border border-white p-2 text-xs'><b>Anon ${String.fromCharCode(65+i)}</b> • ${timeAgo(c.time)}<br>${c.text}</div>`).join('')}
+              <div class="flex gap-2 pt-1">
+                <input id="comment-${post.id}" class="flex-1 bg-black border border-white p-1 text-xs" placeholder="Reply anonymously">
+                <button onclick="addComment(${post.id})" class="bg-white text-black px-2 text-xs rounded">Reply</button>
+              </div>
+            </div>
+          `;
+          feed.appendChild(el);
+        });
+    }
+
+    renderPosts();
+  </script>
+</body>
+</html>
